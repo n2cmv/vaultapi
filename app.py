@@ -1,48 +1,71 @@
 import streamlit as st
-from moviebox_api.v1 import MovieAuto
 import asyncio
-import os
+from moviebox_api.v1 import (
+    DownloadableMovieFilesDetail,
+    MovieDetails,
+    Search,
+    Session,
+    SubjectType,
+)
 
-st.title("🎬 MovieBox Search & Download")
+st.set_page_config(page_title="MovieBox Streamer", page_icon="🍿")
+st.title("🍿 Local MovieBox Streamer")
+st.write("Search for a movie to generate direct, local IP-bound streaming links.")
 
-title = st.text_input("Enter a movie title:")
+# Async function to handle the API calls
+async def fetch_movie_links(movie_title: str):
+    client_session = Session()
+    
+    # 1. Search for the movie
+    search = Search(client_session, query=movie_title, subject_type=SubjectType.MOVIES)
+    search_results = await search.get_content_model()
+    
+    if not search_results.items:
+        return None, None
+        
+    target_movie = search_results.first_item
+    
+    # 2. Get movie details
+    target_movie_details_instance = MovieDetails(target_movie, client_session)
+    target_movie_details_model = await target_movie_details_instance.get_content_model()
+    
+    # 3. Fetch downloadable files metadata (this contains the URLs)
+    downloadable_files = DownloadableMovieFilesDetail(
+        client_session, target_movie_details_model
+    )
+    downloadable_files_detail = await downloadable_files.get_content_model()
+    
+    return target_movie, downloadable_files_detail
 
-# Wrap the async library in a function
-async def fetch_movie(movie_title):
-    auto = MovieAuto()
-    # MovieAuto automatically searches and processes the best match
-    return await auto.run(movie_title)
+# UI Elements
+title = st.text_input("Enter a movie title (e.g., Avatar):")
 
-if st.button("Search"):
+if st.button("Search & Get Links"):
     if title:
-        with st.spinner(f"Searching and fetching '{title}'... This might take a few minutes depending on the file size!"):
+        with st.spinner(f"Fetching streaming links for '{title}'..."):
             try:
-                # Run the async function
-                movie_file, subtitle_file = asyncio.run(fetch_movie(title))
+                # Run the async extraction
+                movie, files_detail = asyncio.run(fetch_movie_links(title))
                 
-                st.success("Success!")
-                
-                # Check if the movie file was successfully saved to the cloud server
-                if movie_file and os.path.exists(movie_file.saved_to):
-                    st.write(f"**Found:** {os.path.basename(movie_file.saved_to)}")
+                if movie and files_detail:
+                    st.success(f"**Found:** {movie.title} ({movie.year})")
                     
-                    # Create a button for you to download it from the web UI
-                    with open(movie_file.saved_to, "rb") as file:
-                        st.download_button(
-                            label="⬇️ Download Movie File",
-                            data=file,
-                            file_name=os.path.basename(movie_file.saved_to),
-                            mime="video/mp4"
-                        )
-                
-                # Check if subtitles were found
-                if subtitle_file and os.path.exists(subtitle_file.saved_to):
-                    with open(subtitle_file.saved_to, "rb") as file:
-                        st.download_button(
-                            label="⬇️ Download Subtitles",
-                            data=file,
-                            file_name=os.path.basename(subtitle_file.saved_to)
-                        )
+                    # Extract the best quality media file URL
+                    best_media_file = files_detail.best_media_file
+                    
+                    st.markdown("### 🎥 Stream Link")
+                    st.write(f"**Quality:** {best_media_file.real_quality}")
+                    # Provide a clickable markdown link
+                    st.markdown(f"[👉 Click here to open video stream]({best_media_file.url})")
+                    
+                    # Extract English subtitles if available
+                    english_subtitle = files_detail.english_subtitle_file
+                    if english_subtitle:
+                        st.markdown("### 📝 Subtitles")
+                        st.markdown(f"[👉 Click here to download English Subtitles]({english_subtitle.url})")
                         
+                else:
+                    st.warning("No movies found. Try a different title.")
+                    
             except Exception as e:
                 st.error(f"An error occurred: {e}")
