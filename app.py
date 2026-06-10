@@ -1,6 +1,8 @@
 import streamlit as st
 import asyncio
-from moviebox_api.v1 import (
+
+# Notice we changed .v1 to .v2 here
+from moviebox_api.v2 import (
     DownloadableMovieFilesDetail,
     MovieDetails,
     Search,
@@ -10,9 +12,8 @@ from moviebox_api.v1 import (
 
 st.set_page_config(page_title="MovieBox Streamer", page_icon="🍿")
 st.title("🍿 Local MovieBox Streamer")
-st.write("Search for a movie to generate direct, local IP-bound streaming links.")
+st.write("Search for a movie to generate direct streaming links.")
 
-# Async function to handle the API calls
 async def fetch_movie_links(movie_title: str):
     client_session = Session()
     
@@ -29,7 +30,7 @@ async def fetch_movie_links(movie_title: str):
     target_movie_details_instance = MovieDetails(target_movie, client_session)
     target_movie_details_model = await target_movie_details_instance.get_content_model()
     
-    # 3. Fetch downloadable files metadata (this contains the URLs)
+    # 3. Fetch downloadable files metadata
     downloadable_files = DownloadableMovieFilesDetail(
         client_session, target_movie_details_model
     )
@@ -42,23 +43,19 @@ title = st.text_input("Enter a movie title (e.g., Avatar):")
 
 if st.button("Search & Get Links"):
     if title:
-        with st.spinner(f"Fetching streaming links for '{title}'..."):
+        with st.spinner(f"Fetching streaming links for '{title}' using V2 API..."):
             try:
-                # Run the async extraction
                 movie, files_detail = asyncio.run(fetch_movie_links(title))
                 
                 if movie and files_detail:
                     st.success(f"**Found:** {movie.title} ({movie.year})")
                     
-                    # Extract the best quality media file URL
                     best_media_file = files_detail.best_media_file
                     
                     st.markdown("### 🎥 Stream Link")
                     st.write(f"**Quality:** {best_media_file.real_quality}")
-                    # Provide a clickable markdown link
                     st.markdown(f"[👉 Click here to open video stream]({best_media_file.url})")
                     
-                    # Extract English subtitles if available
                     english_subtitle = files_detail.english_subtitle_file
                     if english_subtitle:
                         st.markdown("### 📝 Subtitles")
